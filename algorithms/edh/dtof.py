@@ -830,7 +830,7 @@ class PEDHBaseClass(BaseEDHSPC):
     return self.e1 
   
 
-  def capture(self, phi_bar):
+  def capture(self, clicks):
     r"""Method to generate SPC data for average incident photon flux (phi_bar) for 
     given number of laser cycles and other SPC intrinsic parameters.
 
@@ -842,12 +842,18 @@ class PEDHBaseClass(BaseEDHSPC):
         list of binner control values tracked by binner at each laser cycle for a pixel at ``(self.pix_r, self.pix_c)``. 
     """
     
-    # print(phi_bar[0,0,:])
+    h, w, _ = clicks.shape
     self.reset_edh()
     traj = []
     ewh_img = 0
     for i in tqdm(range(self.N_pulses)):
-      hist = self.sim_poisson_process(phi_bar)
+      mask = (clicks[..., i] != -1)
+      valid_indices = clicks[:, :, i][mask].long()
+      valid_coords = torch.nonzero(mask)
+      if valid_coords.size(0) <= 0:
+        continue
+      hist = torch.zeros((h, w, self.N_tbins), device=self.device)
+      hist[valid_coords[:, 0], valid_coords[:, 1], valid_indices] = 1
       ewh_img+=hist
       edh_img = self.update_edh(hist)
       if self.save_traj:
@@ -860,13 +866,9 @@ class PEDHBaseClass(BaseEDHSPC):
     oedh_bins = self.ewh2edh(ewh_img)
     oedh_bins = self.add_extreme_boundaries(oedh_bins)
 
-    gt_edh_bins = self.ewh2edh(phi_bar)
-    gt_edh_bins = self.add_extreme_boundaries(gt_edh_bins)
-
     captured_data = {
         'edh':edh_bins,
         'oedh':oedh_bins,
-        'gtedh':gt_edh_bins,
         'ewh':ewh_img,
         'traj':traj,
     }

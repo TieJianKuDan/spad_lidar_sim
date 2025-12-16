@@ -8,6 +8,7 @@ from tqdm import tqdm
 sys.path.append(".")
 
 from algorithms.sse.sse import SpaceSaving
+from algorithms.ssc.ssc import ssc_depth_estimation
 from dataset.utils import load_depth
 from simulator.spad_lidar import SPAD_LiDAR
 
@@ -33,6 +34,14 @@ if __name__ == "__main__":
     plt.bar(np.arange(lidar.tdc_bins), freq[0, 0].get())
     plt.show()
     
+    depth_map = ssc_depth_estimation(
+        clicks.get(),
+        sigma=5,
+        num_candidates=5,
+        window_size=3,
+        aging_lambda=0.9375
+    )
+
     # h, w, p = clicks.shape
     # ss = SpaceSaving(10)
     # freq_ = freq.argmax(axis=-1)

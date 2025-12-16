@@ -1,10 +1,10 @@
 jitter: 220e-12
-bkg_lux: 5e3
+bkg_lux: 50e3
 
 TX:
   laser:
     rep_rate: 2.25e6
-    energy_p_pulse: 1.219e-9
+    energy_p_pulse: 1.219e-8
     pulse_fwhm: 0.6e-9
     fibre_core: 550e-6
     illum_lens: 8e-3
