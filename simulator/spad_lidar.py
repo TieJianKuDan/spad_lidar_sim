@@ -4,9 +4,11 @@ from tqdm import tqdm
 
 try:
     import cupy as cp
+    import numpy as np
     from cupyx import scipy
     print(f"Find {cp.cuda.runtime.getDeviceCount()} GPUs")
-except RuntimeError:
+except (RuntimeError, ModuleNotFoundError):
+    import numpy as np
     import numpy as cp
     import scipy
 
@@ -95,7 +97,9 @@ class SPAD_LiDAR:
         bino_prob = cp.fmin((noise_click + laser_click), 1.0)
 
         trials = cp.ones((self.pulse_per_frame, self.bins), dtype=int)
-        clicks = cp.random.binomial(trials, bino_prob, dtype=cp.float32)
+        clicks = cp.random.binomial(trials, bino_prob)
+        if cp != np:
+            clicks = clicks.astype(cp.float32)
         clicks = self.first_nonzero(clicks, axis=1, invalid_val=-1)
         mask = clicks == -1
         clicks = ((clicks + 0.5) * self.t_res / self.tdc_t_res).astype(cp.int32)

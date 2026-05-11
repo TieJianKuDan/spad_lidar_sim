@@ -1,5 +1,5 @@
 jitter: 220e-12
-bkg_lux: 50e3
+bkg_lux: 500e3
 
 TX:
   laser:
@@ -17,8 +17,8 @@ RX:
   sensor:
     t_res: 50e-12
     tdc_bins: 1024
-    fps: 30
-    depth_range: [0, 10]
+    fps: 2000
+    depth_range: [50, 100]
     q_efficiency: 0.18
     effictive_pix_size: [9.2e-6, 9.2e-6]
     dcr: 126
