@@ -26,10 +26,10 @@ DATASET_DIR = os.path.join(SPAD_DIR, "dataset")
 DEPTH_PATH  = os.path.join(DATASET_DIR, "depth.npy")
 GRAY_PATH   = os.path.join(DATASET_DIR, "gray.npy")
 CONFIG_PATH = os.path.join(SPAD_DIR, "configs", "config.yaml")
-OUTPUT_DIR  = os.path.join(SPAD_DIR, "output_")
+OUTPUT_DIR  = os.path.join(SPAD_DIR, "output/nyu_001_50e3")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-SCALE = 0.5                        # 缩小为原来的 1/10
+SCALE = 1                        # 缩小为原来的 1/10
 DEPTH_RANGE = [0.0, 30.0]          # 模拟器测距范围 0~30 m
 SCENE_MIN, SCENE_MAX = 5.0, 25.0   # 场景深度范围 5~25 m
 
@@ -94,8 +94,10 @@ else:
 # Step 5: 模拟（逐像素反射率）
 # ============================================================
 print(f"\n[5] Running SPAD simulation (per-pixel albedo, mean={albedo.mean():.4f})...")
-clicks = lidar.record_a_frame_clicks(ref_in, dep_in)
+clicks, sig_map, bkg_map = lidar.record_a_frame_clicks(ref_in, dep_in)
 print(f"    Clicks shape: {clicks.shape}")
+print(f"    Recorded photons: signal mean={float(cp.mean(sig_map)):.2f}, "
+      f"bkg+dcr mean={float(cp.mean(bkg_map)):.2f} (per pixel per frame)")
 
 # ============================================================
 # Step 6: 统计直方图
@@ -118,6 +120,32 @@ np.save(os.path.join(OUTPUT_DIR, f"histogram_{suffix}.npy"), freq_cpu)
 np.save(os.path.join(OUTPUT_DIR, f"depth_input_{suffix}.npy"), depth_cpu)
 np.save(os.path.join(OUTPUT_DIR, f"clicks_{suffix}.npy"), clicks_cpu)
 np.save(os.path.join(OUTPUT_DIR, f"albedo_{suffix}.npy"), albedo_cpu)
+
+# ---- SNR 统计：signal over total shot noise（考虑死时间的记录口径）----
+sig_cpu = cp.asnumpy(sig_map).astype(np.float64)
+bkg_cpu = cp.asnumpy(bkg_map).astype(np.float64)
+snr_lin = sig_cpu / np.sqrt(sig_cpu + bkg_cpu)                 # 无量纲
+snr_db  = 20.0 * np.log10(np.maximum(snr_lin, 1e-12))          # dB（幅度口径）
+snr_stats = np.stack([snr_lin, snr_db], axis=-1).astype(np.float32)   # (H, W, 2)
+np.save(os.path.join(OUTPUT_DIR, f"snr_stats_{suffix}.npy"), snr_stats)
+
+def _stat(v):
+    return (v.max(), v.min(), v.mean(), np.median(v))
+s_max, s_min, s_mean, s_med = _stat(snr_lin)
+d_max, d_min, d_mean, d_med = _stat(snr_db)
+summary = (
+    "SNR statistics (signal over total shot noise, recorded photons incl. dead-time)\n"
+    f"dataset: {suffix}\n"
+    f"signal photons: mean={sig_cpu.mean():.2f}  median={np.median(sig_cpu):.2f}\n"
+    f"bkg+dcr photons: mean={bkg_cpu.mean():.2f}  median={np.median(bkg_cpu):.2f}\n"
+    "\n"
+    "[linear]  max=%.4f  min=%.4f  mean=%.4f  median=%.4f\n"
+    "[dB]      max=%.2f  min=%.2f  mean=%.2f  median=%.2f\n"
+    % (s_max, s_min, s_mean, s_med, d_max, d_min, d_mean, d_med)
+)
+with open(os.path.join(OUTPUT_DIR, f"snr_summary_{suffix}.txt"), "w") as f:
+    f.write(summary)
+print("\n" + summary)
 OmegaConf.save(config, os.path.join(OUTPUT_DIR, f"config_{suffix}.yaml"))
 print(f"    Done: histogram_{suffix}.npy, depth_input_{suffix}.npy, "
       f"clicks_{suffix}.npy, albedo_{suffix}.npy, config_{suffix}.yaml")

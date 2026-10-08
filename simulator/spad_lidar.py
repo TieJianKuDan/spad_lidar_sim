@@ -105,7 +105,16 @@ class SPAD_LiDAR:
         clicks = ((clicks + 0.5) * self.t_res / self.tdc_t_res).astype(cp.int32)
         clicks[clicks >= self.tdc_bins] = self.tdc_bins - 1
         clicks[mask] = -1
-        return clicks
+
+        # ---- 每脉冲记录事件的信号/背景期望分解（考虑死时间竞争）----
+        # b 处事件被记录 <=> 之前所有 bin 无触发；来源按该 bin 的触发概率分解
+        p_all = bino_prob
+        survive = cp.concatenate(
+            [cp.ones((self.pulse_per_frame, 1), dtype=p_all.dtype),
+             cp.cumprod(1.0 - p_all[:, :-1], axis=1)], axis=1)
+        exp_sig = float(cp.sum(laser_click * survive))
+        exp_bkg = float(cp.sum(noise_click * survive))
+        return clicks, exp_sig, exp_bkg
 
     def crop_from_center(self, depth):
         if depth.ndim != 2:
@@ -129,10 +138,17 @@ class SPAD_LiDAR:
         Ppp, Cbkg = self.calc_liklyhood(ref, depth)
         tof = self.calc_tof(depth)
         all_clicks = cp.zeros((h, w, self.pulse_per_frame))
+        sig_map = cp.zeros((h, w))
+        bkg_map = cp.zeros((h, w))
         for i in tqdm(range(h)):
             for j in tqdm(range(w), leave=False):
-                all_clicks[i, j] = self.calc_all_clicks(tof[i, j], Ppp[i, j], Cbkg[i, j])
-        return all_clicks
+                clicks_ij, exp_sig, exp_bkg = self.calc_all_clicks(tof[i, j], Ppp[i, j], Cbkg[i, j])
+                all_clicks[i, j] = clicks_ij
+                sig_map[i, j] = exp_sig
+                bkg_map[i, j] = exp_bkg
+        # sig_map/bkg_map: 每像素每帧"被记录事件的"信号/背景期望光子数
+        # （已含死时间竞争与 jitter 平均；两者之和 = 每像素记录事件期望总数）
+        return all_clicks, sig_map, bkg_map
     
     def calc_freqency(self, clicks):
         h, w, _ = clicks.shape
