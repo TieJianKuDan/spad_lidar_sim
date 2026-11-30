@@ -6,7 +6,7 @@ from omegaconf import OmegaConf
 
 sys.path.append(".")
 
-from simulator.spad_lidar import SPAD_LiDAR
+from simulator.spad_lidar_fast import SPAD_LiDAR
 
 if __name__ == "__main__":
     
@@ -22,10 +22,13 @@ if __name__ == "__main__":
         sensor_cfg, camera_cfg, 
         laser_cfg, jitter, bkg_lux
     )
-    clicks = lidar.record_a_frame_clicks(0.08956, depth_img)
+    clicks, sig_map, bkg_map = lidar.record_a_frame_clicks(1, depth_img)
     freq = lidar.calc_freqency(clicks)
     depth_ =  lidar.calc_depth(freq, "argmax")
     depth = lidar.crop_from_center(depth_img)
-    print(np.abs(depth_.get() - depth).mean())
-    plt.bar(np.arange(lidar.tdc_bins), freq[0, 0].get())
+    # CuPy arrays expose .get(); in CPU fallback these are already NumPy arrays.
+    depth_np = depth_.get() if hasattr(depth_, "get") else depth_
+    freq_np = freq.get() if hasattr(freq, "get") else freq
+    print(np.abs(depth_np - depth).mean())
+    plt.bar(np.arange(lidar.tdc_bins), freq_np[0, 0])
     plt.show()

@@ -106,12 +106,9 @@ class SPAD_LiDAR:
         clicks[clicks >= self.tdc_bins] = self.tdc_bins - 1
         clicks[mask] = -1
 
-        # ---- 每脉冲记录事件的信号/背景期望分解（考虑死时间竞争）----
-        # b 处事件被记录 <=> 之前所有 bin 无触发；来源按该 bin 的触发概率分解
-        p_all = bino_prob
         survive = cp.concatenate(
-            [cp.ones((self.pulse_per_frame, 1), dtype=p_all.dtype),
-             cp.cumprod(1.0 - p_all[:, :-1], axis=1)], axis=1)
+            [cp.ones((self.pulse_per_frame, 1), dtype=bino_prob.dtype),
+             cp.cumprod(1.0 - bino_prob[:, :-1], axis=1)], axis=1)
         exp_sig = float(cp.sum(laser_click * survive))
         exp_bkg = float(cp.sum(noise_click * survive))
         return clicks, exp_sig, exp_bkg
@@ -146,8 +143,6 @@ class SPAD_LiDAR:
                 all_clicks[i, j] = clicks_ij
                 sig_map[i, j] = exp_sig
                 bkg_map[i, j] = exp_bkg
-        # sig_map/bkg_map: 每像素每帧"被记录事件的"信号/背景期望光子数
-        # （已含死时间竞争与 jitter 平均；两者之和 = 每像素记录事件期望总数）
         return all_clicks, sig_map, bkg_map
     
     def calc_freqency(self, clicks):
@@ -159,12 +154,16 @@ class SPAD_LiDAR:
         return freq
 
     def calc_depth(self, freq, algo="argmax"):
+        has_counts = cp.sum(freq, axis=-1) > 0
         if algo == "argmax":
             tof = (freq.argmax(axis=-1) + 0.5) * self.tdc_t_res + self.bin1_t
-            return (tof / 2) * self.c_speed
+            depth = (tof / 2) * self.c_speed
+            return cp.where(has_counts, depth, cp.nan)
         elif algo == "centroid":
-            t_bin = (cp.linspace(0, self.bins - 1, self.bins) + 0.5) * self.tdc_t_res + self.bin1_t
-            tof = cp.sum((t_bin[None, None, :] * freq), axis=-1) / cp.sum(freq, axis=-1)
-            return (tof / 2) * self.c_speed
+            t_bin = (cp.linspace(0, self.tdc_bins - 1, self.tdc_bins) + 0.5) * self.tdc_t_res + self.bin1_t
+            total = cp.sum(freq, axis=-1)
+            tof = cp.sum((t_bin[None, None, :] * freq), axis=-1) / cp.where(has_counts, total, 1)
+            depth = (tof / 2) * self.c_speed
+            return cp.where(has_counts, depth, cp.nan)
         else:
             raise ValueError(f"Unsupported algorithm: {algo}")
