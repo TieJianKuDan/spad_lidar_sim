@@ -6,6 +6,8 @@ TX:
     rep_rate: 2.25e6
     energy_p_pulse: 1.219e-10
     pulse_fwhm: 0.6e-9
+    pulse_model: emg
+    emg_tau_sigma_ratio: 1.45
     fibre_core: 550e-6
     illum_lens: 8e-3
     wavelength: 671e-9

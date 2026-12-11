@@ -1,4 +1,5 @@
 from math import ceil
+import math
 
 from tqdm import tqdm
 
@@ -27,7 +28,13 @@ class SPAD_LiDAR:
         self.rep_rate = laser_cfg.rep_rate
         self.energy_p_pulse = laser_cfg.energy_p_pulse
         self.pulse_fwhm = laser_cfg.pulse_fwhm
-        self.sigma = self.pulse_fwhm / (2 * cp.sqrt(2 * cp.log(2)))
+        self.pulse_model = str(getattr(laser_cfg, "pulse_model", "emg")).lower()
+        if self.pulse_model not in {"emg", "gaussian"}:
+            raise ValueError("pulse_model must be 'emg' or 'gaussian'")
+        self.emg_tau_sigma_ratio = float(getattr(laser_cfg, "emg_tau_sigma_ratio", 1.45))
+        if self.emg_tau_sigma_ratio <= 0:
+            raise ValueError("emg_tau_sigma_ratio must be positive")
+        self.sigma, self.emg_tau, self.emg_peak_offset = self._configure_pulse_shape()
         self.fibre_core = laser_cfg.fibre_core
         self.illum_lens = laser_cfg.illum_lens
         self.wavelength = laser_cfg.wavelength
@@ -46,6 +53,44 @@ class SPAD_LiDAR:
         self.img_res = sensor_cfg.img_res
         self.bin1_t = self.depth_range[0] * 2 / self.c_speed
         self.pulse_per_frame = int((1 / self.fps) * self.rep_rate)
+
+    def _configure_pulse_shape(self):
+        """Set pulse parameters so the selected pulse has the configured FWHM."""
+        if self.pulse_model == "gaussian":
+            sigma = self.pulse_fwhm / (2 * cp.sqrt(2 * cp.log(2)))
+            return sigma, None, 0.0
+
+        ratio = self.emg_tau_sigma_ratio
+
+        def emg_pdf_unit_sigma(x):
+            z = (1.0 + 1.0 / ratio - x) / math.sqrt(2.0)
+            exponent = -x / ratio + 0.5 / (ratio * ratio)
+            return 0.5 / ratio * math.exp(exponent) * math.erfc(z)
+
+        # Find the unit-sigma EMG peak and its FWHM. Scaling then gives sigma
+        # and tau for the requested physical pulse_fwhm.
+        xs = np.linspace(-8.0, 12.0, 40001)
+        ys = np.array([emg_pdf_unit_sigma(float(x)) for x in xs])
+        peak_i = int(np.argmax(ys))
+        half = ys[peak_i] / 2.0
+        left_i = int(np.flatnonzero(ys[:peak_i] < half)[-1])
+        right_i = peak_i + int(np.flatnonzero(ys[peak_i:] < half)[0])
+        fwhm_unit = xs[right_i] - xs[left_i]
+        sigma = self.pulse_fwhm / fwhm_unit
+        tau = ratio * sigma
+        peak_offset = xs[peak_i] * sigma
+        return sigma, tau, peak_offset
+
+    def _pulse_cdf(self, x):
+        """CDF of the unit-area EMG pulse, with its peak at time zero."""
+        sigma = self.sigma
+        tau = self.emg_tau
+        mu = -self.emg_peak_offset
+        z = (x - mu) / sigma
+        exponent = -(x - mu) / tau + 0.5 * (sigma / tau) ** 2
+        exp_term = cp.exp(cp.clip(exponent, -80.0, 80.0))
+        cdf = scipy.special.ndtr(z) - exp_term * scipy.special.ndtr(z - sigma / tau)
+        return cp.clip(cdf, 0.0, 1.0)
 
     def estimate_irradiance(self, illuminance, wavelength, bandwidth=10):
         AM15G_REF_ILLUMINANCE = 120e3
@@ -90,10 +135,16 @@ class SPAD_LiDAR:
         jit = cp.tile(jit.reshape((-1, 1)), [1, self.bins])
 
         noise_click = (Cbkg + self.dcr) * self.t_res
-        laser_click = (Ppp/2)*(
-            scipy.special.erf((tof + jit - bins_lb) / (self.sigma * cp.sqrt(2))) \
-                - scipy.special.erf((tof + jit - bins_ub)/(self.sigma * cp.sqrt(2)))
-        )
+        if self.pulse_model == "emg":
+            laser_click = Ppp * (
+                self._pulse_cdf(bins_ub - tof - jit)
+                - self._pulse_cdf(bins_lb - tof - jit)
+            )
+        else:
+            laser_click = (Ppp / 2) * (
+                scipy.special.erf((tof + jit - bins_lb) / (self.sigma * cp.sqrt(2)))
+                - scipy.special.erf((tof + jit - bins_ub) / (self.sigma * cp.sqrt(2)))
+            )
         bino_prob = cp.fmin((noise_click + laser_click), 1.0)
 
         trials = cp.ones((self.pulse_per_frame, self.bins), dtype=int)
