@@ -6,7 +6,8 @@ from omegaconf import OmegaConf
 
 sys.path.append(".")
 
-from simulator.spad_lidar_fast import SPAD_LiDAR
+from simulator.spad_lidar_NP import SPAD_LiDAR
+from simulator.coates import coates_nonparalyzable, coates_first_photon
 
 if __name__ == "__main__":
     
@@ -24,6 +25,7 @@ if __name__ == "__main__":
     )
     clicks, sig_map, bkg_map = lidar.record_a_frame_clicks(1, depth_img)
     freq = lidar.calc_freqency(clicks)
+    freq_, _ = coates_nonparalyzable(freq.get(), lidar.pulse_per_frame, sensor_cfg.dead_time / lidar.t_res)
     depth_ =  lidar.calc_depth(freq, "argmax")
     depth = lidar.crop_from_center(depth_img)
     # CuPy arrays expose .get(); in CPU fallback these are already NumPy arrays.

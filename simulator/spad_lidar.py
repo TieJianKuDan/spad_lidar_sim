@@ -16,7 +16,15 @@ except (RuntimeError, ModuleNotFoundError):
 
 class SPAD_LiDAR:
 
-    def __init__(self, sensor_cfg, camera_cfg, laser_cfg, jitter, bkg_lux):
+    def __init__(
+        self,
+        sensor_cfg,
+        camera_cfg,
+        laser_cfg,
+        jitter,
+        bkg_lux,
+        attenuation_factor=None,
+    ):
         self.c_speed = 2.99e8
         self.plank = 6.626e-34
         self.C_atm = (10**(-1*(7e-4/10.0)))
@@ -53,6 +61,20 @@ class SPAD_LiDAR:
         self.img_res = sensor_cfg.img_res
         self.bin1_t = self.depth_range[0] * 2 / self.c_speed
         self.pulse_per_frame = int((1 / self.fps) * self.rep_rate)
+
+        if attenuation_factor is None:
+            attenuation_factor = getattr(laser_cfg, "attenuation_factor", None)
+
+        # None selects the paper's per-pixel optimal optical transmission.
+        # A numeric value fixes the transmitted fraction; 1.0 disables it.
+        if attenuation_factor is not None:
+            attenuation_factor = float(attenuation_factor)
+            if (
+                not math.isfinite(attenuation_factor)
+                or not 0.0 <= attenuation_factor <= 1.0
+            ):
+                raise ValueError("attenuation_factor must be in [0, 1]")
+        self.attenuation_factor = attenuation_factor
 
     def _configure_pulse_shape(self):
         """Set pulse parameters so the selected pulse has the configured FWHM."""
@@ -122,11 +144,40 @@ class SPAD_LiDAR:
         Cbkg = self.photos_bkg * attenuation * illum_area * (self.C_atm ** (depth))
         return Ppp, Cbkg
 
+    def calc_optimal_flux_attenuation(self, Cbkg):
+        """Return the paper's optimal optical transmission fraction.
+
+        This criterion is derived for the paper's ambient-dominated,
+        first-photon model. ``Cbkg`` is the pre-attenuation ambient photon
+        rate at the detector (photons/s). Dark counts are excluded because
+        an optical attenuator cannot reduce them.
+        """
+        if self.bins <= 1:
+            return cp.asarray(1.0)
+
+        ambient_photons_per_bin = cp.maximum(Cbkg, 0.0) * self.t_res
+        log_term = math.log(self.bins / (self.bins - 1.0))
+        safe_ambient = cp.maximum(
+            ambient_photons_per_bin, cp.finfo(cp.float64).tiny
+        )
+        factor = cp.minimum(1.0, log_term / safe_ambient)
+        return cp.where(ambient_photons_per_bin > 0.0, factor, 1.0)
+
     def first_nonzero(self, arr, axis, invalid_val=-1):
         mask = arr!=0
         return cp.where(mask.any(axis=axis), mask.argmax(axis=axis), invalid_val)
 
     def calc_all_clicks(self, tof, Ppp, Cbkg):
+        if self.attenuation_factor is None:
+            flux_attenuation = self.calc_optimal_flux_attenuation(Cbkg)
+        else:
+            flux_attenuation = self.attenuation_factor
+
+        # Attenuate optical signal and ambient photons before event sampling;
+        # detector dark counts are not affected by an optical attenuator.
+        Ppp = Ppp * flux_attenuation
+        Cbkg = Cbkg * flux_attenuation
+
         bins_lb = cp.linspace(0, self.bins - 1, self.bins) * self.t_res + self.bin1_t
         bins_ub = cp.linspace(1, self.bins, self.bins) * self.t_res + self.bin1_t
         bins_lb = cp.tile(bins_lb, [self.pulse_per_frame, 1])

@@ -125,6 +125,17 @@ class SPAD_LiDAR(_FastSPADLiDAR):
 
     def calc_all_clicks(self, tof, Ppp, Cbkg):
         """Return NumPy filtered events for every pulse and TDC bin of one pixel."""
+        if self.attenuation_factor is None:
+            flux_attenuation = self.calc_optimal_flux_attenuation(Cbkg)
+        else:
+            flux_attenuation = self.attenuation_factor
+
+        # Optical attenuation acts before detection, so it scales both the
+        # returned laser signal and ambient light. Detector dark counts are
+        # added later in _sample_independent_events and remain unaffected.
+        Ppp = Ppp * flux_attenuation
+        Cbkg = Cbkg * flux_attenuation
+
         raw, signal_fraction = self._sample_independent_events(tof, Ppp, Cbkg)
         filtered, sig_count, bkg_count = self._apply_dead_time(raw, signal_fraction)
         return filtered, sig_count, bkg_count
