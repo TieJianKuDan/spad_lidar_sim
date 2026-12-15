@@ -17,28 +17,12 @@ import numpy as np
 from tqdm import tqdm
 
 from simulator import spad_lidar_fast as _fast
+from simulator.utils import decode_clicks, encode_clicks
 
 
 cp = _fast.cp
 scipy = _fast.scipy
 _FastSPADLiDAR = _fast.SPAD_LiDAR
-
-
-def encode_clicks(events):
-    """Pack a 0/1 event stream along the last axis, using little-endian bits."""
-    events = np.asarray(events, dtype=np.uint8)
-    n_bins = events.shape[-1]
-    n_bytes = (n_bins + 7) // 8
-    padded = np.zeros((*events.shape[:-1], n_bytes * 8), dtype=np.uint8)
-    padded[..., :n_bins] = events > 0
-    return np.packbits(padded, axis=-1, bitorder="little")
-
-
-def decode_clicks(packed, n_bins=1024):
-    """Decode the output of :func:`encode_clicks`."""
-    packed = np.asarray(packed, dtype=np.uint8)
-    events = np.unpackbits(packed, axis=-1, bitorder="little")
-    return events[..., :n_bins]
 
 
 class SPAD_LiDAR(_FastSPADLiDAR):
@@ -56,26 +40,7 @@ class SPAD_LiDAR(_FastSPADLiDAR):
 
     def _sample_independent_events(self, tof, Ppp, Cbkg):
         """Sample one independent Bernoulli trial per pulse and TDC bin."""
-        bins_lb = cp.arange(self.bins, dtype=cp.float64) * self.t_res + self.bin1_t
-        bins_ub = bins_lb + self.t_res
-        bins_lb = cp.broadcast_to(bins_lb, (self.pulse_per_frame, self.bins))
-        bins_ub = cp.broadcast_to(bins_ub, (self.pulse_per_frame, self.bins))
-
-        jit = cp.random.rand(self.pulse_per_frame) * self.jitter
-        jit = jit[:, None]
-
-        noise_click = (Cbkg + self.dcr) * self.t_res
-        if self.pulse_model == "emg":
-            laser_click = Ppp * (
-                self._pulse_cdf(bins_ub - tof - jit)
-                - self._pulse_cdf(bins_lb - tof - jit)
-            )
-        else:
-            laser_click = (Ppp / 2) * (
-                scipy.special.erf((tof + jit - bins_lb) / (self.sigma * cp.sqrt(2)))
-                - scipy.special.erf((tof + jit - bins_ub) / (self.sigma * cp.sqrt(2)))
-            )
-
+        laser_click, noise_click = self._calc_bin_photon_means(tof, Ppp, Cbkg)
         mu = cp.maximum(laser_click + noise_click, 0.0)
         event_prob = cp.clip(1.0 - cp.exp(-mu), 0.0, 1.0)
         raw = cp.random.binomial(1, event_prob).astype(cp.uint8)
@@ -125,17 +90,7 @@ class SPAD_LiDAR(_FastSPADLiDAR):
 
     def calc_all_clicks(self, tof, Ppp, Cbkg):
         """Return NumPy filtered events for every pulse and TDC bin of one pixel."""
-        if self.attenuation_factor is None:
-            flux_attenuation = self.calc_optimal_flux_attenuation(Cbkg)
-        else:
-            flux_attenuation = self.attenuation_factor
-
-        # Optical attenuation acts before detection, so it scales both the
-        # returned laser signal and ambient light. Detector dark counts are
-        # added later in _sample_independent_events and remain unaffected.
-        Ppp = Ppp * flux_attenuation
-        Cbkg = Cbkg * flux_attenuation
-
+        Ppp, Cbkg = self._apply_optical_attenuation(Ppp, Cbkg)
         raw, signal_fraction = self._sample_independent_events(tof, Ppp, Cbkg)
         filtered, sig_count, bkg_count = self._apply_dead_time(raw, signal_fraction)
         return filtered, sig_count, bkg_count

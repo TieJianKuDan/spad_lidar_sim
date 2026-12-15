@@ -15,6 +15,7 @@ except (RuntimeError, ModuleNotFoundError):
 
 
 class SPAD_LiDAR:
+    """Shared optical/pulse physics and fine-bin first-photon reference model."""
 
     def __init__(
         self,
@@ -163,39 +164,46 @@ class SPAD_LiDAR:
         factor = cp.minimum(1.0, log_term / safe_ambient)
         return cp.where(ambient_photons_per_bin > 0.0, factor, 1.0)
 
+    def _apply_optical_attenuation(self, Ppp, Cbkg):
+        """Apply receiver-path optical transmission to signal and ambient."""
+        if self.attenuation_factor is None:
+            factor = self.calc_optimal_flux_attenuation(Cbkg)
+        else:
+            factor = self.attenuation_factor
+        # Dark counts are added after this step and are not attenuated.
+        return Ppp * factor, Cbkg * factor
+
+    def _calc_bin_photon_means(self, tof, Ppp, Cbkg):
+        """Calculate per-pulse, per-bin signal and noise photon means."""
+        bins_lb = cp.arange(self.bins, dtype=cp.float64) * self.t_res + self.bin1_t
+        bins_ub = bins_lb + self.t_res
+        jitter = cp.random.rand(self.pulse_per_frame, 1) * self.jitter
+
+        if self.pulse_model == "emg":
+            laser_click = Ppp * (
+                self._pulse_cdf(bins_ub[None, :] - tof - jitter)
+                - self._pulse_cdf(bins_lb[None, :] - tof - jitter)
+            )
+        else:
+            laser_click = (Ppp / 2) * (
+                scipy.special.erf(
+                    (tof + jitter - bins_lb[None, :]) / (self.sigma * cp.sqrt(2))
+                )
+                - scipy.special.erf(
+                    (tof + jitter - bins_ub[None, :]) / (self.sigma * cp.sqrt(2))
+                )
+            )
+
+        noise_click = (Cbkg + self.dcr) * self.t_res
+        return laser_click, noise_click
+
     def first_nonzero(self, arr, axis, invalid_val=-1):
         mask = arr!=0
         return cp.where(mask.any(axis=axis), mask.argmax(axis=axis), invalid_val)
 
     def calc_all_clicks(self, tof, Ppp, Cbkg):
-        if self.attenuation_factor is None:
-            flux_attenuation = self.calc_optimal_flux_attenuation(Cbkg)
-        else:
-            flux_attenuation = self.attenuation_factor
-
-        # Attenuate optical signal and ambient photons before event sampling;
-        # detector dark counts are not affected by an optical attenuator.
-        Ppp = Ppp * flux_attenuation
-        Cbkg = Cbkg * flux_attenuation
-
-        bins_lb = cp.linspace(0, self.bins - 1, self.bins) * self.t_res + self.bin1_t
-        bins_ub = cp.linspace(1, self.bins, self.bins) * self.t_res + self.bin1_t
-        bins_lb = cp.tile(bins_lb, [self.pulse_per_frame, 1])
-        bins_ub = cp.tile(bins_ub, [self.pulse_per_frame, 1])
-        jit = (cp.random.rand(self.pulse_per_frame)) * self.jitter
-        jit = cp.tile(jit.reshape((-1, 1)), [1, self.bins])
-
-        noise_click = (Cbkg + self.dcr) * self.t_res
-        if self.pulse_model == "emg":
-            laser_click = Ppp * (
-                self._pulse_cdf(bins_ub - tof - jit)
-                - self._pulse_cdf(bins_lb - tof - jit)
-            )
-        else:
-            laser_click = (Ppp / 2) * (
-                scipy.special.erf((tof + jit - bins_lb) / (self.sigma * cp.sqrt(2)))
-                - scipy.special.erf((tof + jit - bins_ub) / (self.sigma * cp.sqrt(2)))
-            )
+        Ppp, Cbkg = self._apply_optical_attenuation(Ppp, Cbkg)
+        laser_click, noise_click = self._calc_bin_photon_means(tof, Ppp, Cbkg)
         bino_prob = cp.fmin((noise_click + laser_click), 1.0)
 
         trials = cp.ones((self.pulse_per_frame, self.bins), dtype=int)

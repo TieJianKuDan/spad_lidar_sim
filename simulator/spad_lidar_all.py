@@ -13,6 +13,8 @@ except (RuntimeError, ModuleNotFoundError):
     import numpy as cp
     import scipy
 
+from simulator.utils import decode_clicks, encode_clicks
+
 
 def merge_to_1024(x, out_bins=1024):
     """
@@ -40,44 +42,6 @@ def merge_to_1024(x, out_bins=1024):
     # 沿最后一维分组求和
     y = np.add.reduceat(x, starts, axis=-1)
     return y
-
-
-def encode_clicks(events):
-    """将 0/1 光子事件流按 8 bin/字节 位打包（压缩 8×）。
-
-    events: (..., 1024)，每元素为 0/1（非 0 即视为有点击）
-    返回:   (..., 128) uint8，字节 g 的第 k 位保存 bin (8*g + k) 的点击。
-
-    例: encode_clicks(np.zeros((1, 1, 1125, 1024))) -> (1, 1, 1125, 128)
-    """
-    *lead, n = events.shape
-    if n != 1024:
-        raise ValueError(f"最后一维应为 1024，收到 {n}")
-    ev = events > 0                                   # 非 0 即点击 -> bool
-    packed = np.zeros((*lead, 128), dtype=np.uint8)
-    for k in range(8):
-        # bins k, k+8, ... = 8*g+k（g=0..127），共 128 个 -> reshape 成 (..., 128)
-        sub = ev[..., k::8].reshape(*lead, 128).astype(np.uint8)
-        packed |= (sub << k)                           # 写入第 k 位
-    return packed
-
-
-def decode_clicks(packed):
-    """encode_clicks 的逆操作。
-
-    packed: (..., 128) uint8
-    返回:   (..., 1024) uint8，每元素 0/1。
-
-    例: decode_clicks(encode_clicks(x)) == (x > 0)
-    """
-    *lead, m = packed.shape
-    if m != 128:
-        raise ValueError(f"最后一维应为 128，收到 {m}")
-    events = np.zeros((*lead, 1024), dtype=np.uint8)
-    for k in range(8):
-        bits = ((packed >> k) & 1).astype(np.uint8)    # 字节 g 的第 k 位 = bin(8*g+k)
-        events[..., k::8] = bits
-    return events
 
 
 class SPAD_LiDAR:
