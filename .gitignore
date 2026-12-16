@@ -6,4 +6,5 @@
 !*.py
 !*.yaml
 !*.md
+!requirements.txt
 tests

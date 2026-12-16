@@ -1,0 +1,12 @@
+numpy
+scipy
+opencv-python
+h5py
+omegaconf
+tqdm
+matplotlib
+Pillow
+torch
+
+# GPU 加速需要 CuPy，请根据 CUDA 环境选择安装包。
+# https://docs.cupy.dev/en/stable/install.html
