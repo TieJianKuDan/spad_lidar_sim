@@ -3,7 +3,7 @@
 编辑 `generation/configs/generate.yaml`，然后在项目根目录运行。当前支持 NYU Depth V2。
 
 ```powershell
-python generate.py
+python generate.py --config generation/configs/generate.yaml
 ```
 
 默认输出到 `output/<dataset>/<model>/s<scale>/lux<lux>/f<frame>/`。`histogram` 保存直方图，`clicks` 保存模型原始点击表示，`both` 同时保存两者。`slow` 和 `fast` 的点击数组保存每个脉冲的首事件索引，`np` 和 `all` 保存按位打包的多事件流。现有 `all` 模型要求 CUDA 和 1024 个 TDC bin，且保留其原有物理实现。

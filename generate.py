@@ -1,5 +1,6 @@
-"""Generate SPAD LiDAR data using generation/configs/generate.yaml."""
+"""Generate SPAD LiDAR data using a YAML configuration."""
 
+import argparse
 from pathlib import Path
 
 from omegaconf import OmegaConf
@@ -9,14 +10,13 @@ from generation.pipeline import generate_frame
 from generation.runner import MODELS
 
 ROOT = Path(__file__).resolve().parent
-DEFAULT_CONFIG = ROOT / "generation/configs/generate.yaml"
 
 
 def project_path(value):
     return (ROOT / value).resolve() if value is not None else None
 
 
-def main(config_path=DEFAULT_CONFIG):
+def main(config_path):
     config = OmegaConf.load(config_path)
     options = OmegaConf.to_container(config.dataset.options, resolve=True)
     if not isinstance(options, dict):
@@ -53,4 +53,6 @@ def main(config_path=DEFAULT_CONFIG):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser(description="Generate SPAD LiDAR data")
+    parser.add_argument("--config", type=Path, required=True, help="Generation YAML path")
+    raise SystemExit(main(parser.parse_args().config))
