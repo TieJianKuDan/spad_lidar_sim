@@ -1,6 +1,7 @@
 """Utilities shared by SPAD LiDAR simulators."""
 
 import numpy as np
+from PIL import Image
 
 
 def encode_clicks(events):
@@ -35,3 +36,18 @@ def decode_clicks(packed, n_bins=None):
             f"n_bins must be between 0 and {events.shape[-1]}, got {n_bins}"
         )
     return events[..., :n_bins]
+
+
+def load_depth(path):
+    if path.endswith('.png'):
+        depth_pil = Image.open(path)
+        depth_vis = np.array(depth_pil, dtype=np.uint16)
+        depth_shifted_right = np.right_shift(depth_vis, 3)
+        depth_shifted_left = np.left_shift(depth_vis, 13)
+        depth_inpaint = np.bitwise_or(depth_shifted_right, depth_shifted_left)
+        depth_inpaint = depth_inpaint.astype(np.float32) / 1000.0
+        depth_inpaint[depth_inpaint > 8.0] = 8.0
+    else:
+        raise ValueError(f"Unsupported file format: {path}")
+
+    return depth_inpaint

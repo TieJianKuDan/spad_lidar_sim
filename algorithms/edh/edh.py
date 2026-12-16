@@ -16,7 +16,7 @@ if __name__ == "__main__":
     
     # depth_img = load_depth("rgbd.png")
     depth_img = np.ones((8, 8))*9
-    config = OmegaConf.load("configs/config.yaml")
+    config = OmegaConf.load("simulator/configs/lidar.yaml")
     sensor_cfg = config.RX.sensor
     camera_cfg = config.RX.camera
     laser_cfg = config.TX.laser

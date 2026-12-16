@@ -13,7 +13,7 @@ if __name__ == "__main__":
     
     # depth_img = load_depth("rgbd.png")
     depth_img = np.ones((8, 8))*9
-    config = OmegaConf.load("configs/config.yaml")
+    config = OmegaConf.load("simulator/configs/lidar.yaml")
     sensor_cfg = config.RX.sensor
     camera_cfg = config.RX.camera
     laser_cfg = config.TX.laser
@@ -28,7 +28,6 @@ if __name__ == "__main__":
     freq_, _ = coates_nonparalyzable(freq.get(), lidar.pulse_per_frame, sensor_cfg.dead_time / lidar.t_res)
     depth_ =  lidar.calc_depth(freq, "argmax")
     depth = lidar.crop_from_center(depth_img)
-    # CuPy arrays expose .get(); in CPU fallback these are already NumPy arrays.
     depth_np = depth_.get() if hasattr(depth_, "get") else depth_
     freq_np = freq.get() if hasattr(freq, "get") else freq
     print(np.abs(depth_np - depth).mean())
