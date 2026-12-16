@@ -6,7 +6,7 @@ import numpy as np
 from omegaconf import OmegaConf
 
 MODELS = {
-    "first": "simulator.spad_lidar",
+    "slow": "simulator.spad_lidar",
     "fast": "simulator.spad_lidar_fast",
     "np": "simulator.spad_lidar_NP",
     "all": "simulator.spad_lidar_all",

@@ -13,7 +13,7 @@ frames:
   indices_file: scene_first_frames.npy  # batch 使用，存放一维整数索引
 
 simulation:
-  model: first               # first、fast、np、all
+  model: slow                # slow、fast、np、all
   bkg_lux: null              # null 使用模拟器配置中的值
   seed: null                 # batch 使用 seed + 帧号
 

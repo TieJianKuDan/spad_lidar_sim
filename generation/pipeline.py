@@ -12,7 +12,7 @@ from generation.writer import (is_complete, output_location,
 
 
 def generate_frame(*, frame, mat, config_path, out_root, scale=0.1, bkg_lux=None,
-                   model="first", output="histogram", seed=None,
+                   model="slow", output="histogram", seed=None,
                    resume=False, overwrite=False, dataset="nyu", dataset_options=None):
     adapter = get_dataset(dataset)
     source = source_path(adapter, mat)
