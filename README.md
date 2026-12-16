@@ -1,5 +1,9 @@
 # 数据生成
 
+生成的 `photon_counts_<尺寸>_<数据集>.npy` 形状为 `(H, W, 2)`，最后一维依次为信号光子数量和噪声光子数量（含暗计数）。`slow`、`fast` 保存期望数量，`np` 保存采样后归属的事件数量，均为每像素每帧的统计。`all` 模型目前不提供信号和噪声分项。
+
+`snr_summary_<尺寸>_<数据集>.txt` 汇总光子数量和逐像素 SNR 的线性值、dB 值统计。逐像素 SNR 可由 `photon_counts` 重新计算。
+
 编辑 `generation/configs/generate.yaml`，然后在项目根目录运行。当前支持 NYU Depth V2。
 
 ```powershell

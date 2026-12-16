@@ -8,7 +8,7 @@ from omegaconf import OmegaConf
 from generation.datasets.registry import get_dataset, source_path
 from generation.runner import resolve_config, run_simulation
 from generation.writer import (is_complete, output_location,
-                               output_names, save_result)
+                               output_names, restore_summary, save_result)
 
 
 def generate_frame(*, frame, mat, config_path, out_root, scale=0.1, bkg_lux=None,
@@ -34,10 +34,12 @@ def generate_frame(*, frame, mat, config_path, out_root, scale=0.1, bkg_lux=None
     signature = hashlib.sha256(json.dumps(settings, sort_keys=True).encode()).hexdigest()
     names = output_names(suffix, output, model != "all")
     if resume and not overwrite:
-        if is_complete(directory, suffix, signature, names):
+        if (is_complete(directory, suffix, signature, names)
+                or restore_summary(directory, suffix, signature, names)):
             return directory, False
     if not overwrite and any((directory / name).exists() for name in names):
-        raise FileExistsError(f"Output exists or settings differ: {directory}. Use --overwrite to replace it.")
+        raise FileExistsError(f"Output exists or settings differ: {directory}. "
+                              "Set output.resume=false and output.overwrite=true for single-frame replacement.")
     result = run_simulation(model, config, depth, albedo, output, seed)
     save_result(directory, suffix, config, depth, albedo, result, signature, output)
     return directory, True
