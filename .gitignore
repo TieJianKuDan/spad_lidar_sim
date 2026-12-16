@@ -1,7 +1,9 @@
 *
 !*/
 !.gitignore
+!.gitmodules
 !*.png
 !*.py
 !*.yaml
 !*.md
+tests
