@@ -11,6 +11,36 @@ DEPTH_RANGE = (0.0, 10.24)
 DEFAULT_SOURCE = "dataset/nyu_depth_v2_labeled.mat"
 
 
+def scene_first_indices(mat_path):
+    """Return the first labeled frame index for each distinct NYU scene."""
+    import h5py
+
+    with h5py.File(mat_path, "r") as data:
+        if "scenes" not in data:
+            raise ValueError("NYU MAT file must contain the 'scenes' field")
+        scenes = data["scenes"][()].reshape(-1)
+        if len(scenes) != len(data["depths"]):
+            raise ValueError("NYU scenes and depths have different frame counts")
+        seen = set()
+        indices = []
+        for index, scene in enumerate(scenes):
+            if isinstance(scene, h5py.Reference):
+                if not scene:
+                    raise ValueError(f"Empty scene reference at frame {index}")
+                chars = np.asarray(data[scene][()], dtype="<u2")
+                name = chars.tobytes().decode("utf-16-le").rstrip("\x00")
+            elif isinstance(scene, bytes):
+                name = scene.decode("utf-8")
+            else:
+                name = str(scene)
+            if not name:
+                raise ValueError(f"Empty scene name at frame {index}")
+            if name not in seen:
+                seen.add(name)
+                indices.append(index)
+    return np.asarray(indices, dtype=np.int64)
+
+
 def strip_border(h, w, k, border=BORDER):
     if k < 1 or min(h, w) <= 2 * border:
         raise ValueError("Image is too small for the requested crop")
