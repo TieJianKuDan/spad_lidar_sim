@@ -4,11 +4,11 @@ bkg_lux: 500e3
 TX:
   laser:
     rep_rate: 2.25e6
-    energy_p_pulse: 1.219e-10
+    energy_p_pulse: 4.35352e-10
     pulse_fwhm: 0.6e-9
-    pulse_model: emg
+    pulse_model: gaussian # emg
     emg_tau_sigma_ratio: 1.45
-    attenuation_factor: 0.1  # null: paper-optimal per pixel; [0, 1]: fixed transmitted fraction
+    attenuation_factor: null  # null: paper-optimal per pixel; [0, 1]: fixed transmitted fraction
     fibre_core: 550e-6
     illum_lens: 8e-3
     wavelength: 671e-9

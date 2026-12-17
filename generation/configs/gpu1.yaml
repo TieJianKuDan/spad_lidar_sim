@@ -1,0 +1,29 @@
+# 所有相对路径均以项目根目录为基准。
+simulator_config: simulator/configs/lidar.yaml
+
+dataset:
+  name: nyu
+  source: autodl-tmp/datasets/nyu_depth_v2/nyu_depth_v2_labeled.mat             # null 使用数据集适配器的默认路径
+  scale: 0.1
+  options: {}              # 数据集专用参数
+
+frames:
+  mode: batch             # single 或 batch
+  index: 0                # single 使用
+  indices_file: scene_first_frames.npy  # batch 使用，存放一维整数索引
+
+simulation:
+  model: fast                # slow、fast、np、all
+  bkg_lux: 5e3               # null 使用模拟器配置中的值
+  seed: 2333                 # batch 使用 seed + 帧号
+
+output:
+  root: autodl-tmp/output
+  type: histogram            # histogram、clicks、both
+  resume: true
+  overwrite: false           # 仅支持 single
+
+batch:
+  worker_id: 1
+  num_workers: 2
+  min_free_gb: 1.0
