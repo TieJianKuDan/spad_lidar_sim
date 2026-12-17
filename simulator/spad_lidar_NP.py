@@ -28,11 +28,23 @@ _FastSPADLiDAR = _fast.SPAD_LiDAR
 class SPAD_LiDAR(_FastSPADLiDAR):
     """Fast SPAD model with non-paralyzable dead-time filtering."""
 
+    TARGET_AMBIENT_PHOTONS_PER_WINDOW = 1.43 # Wu, Hao, et al. "Performance Bounds of Ranging Precision in SPAD-Based dToF LiDAR." Sensors 25.19 (2025): 6184.
+
     def __init__(self, sensor_cfg, camera_cfg, laser_cfg, jitter, bkg_lux):
         super().__init__(sensor_cfg, camera_cfg, laser_cfg, jitter, bkg_lux)
         self.dead_time = float(getattr(sensor_cfg, "dead_time", 50e-9))
         if self.dead_time < 0:
             raise ValueError("dead_time must be non-negative")
+
+    def calc_optimal_flux_attenuation(self, Cbkg):
+        """Use a target mean of 1.45 ambient photons per acquisition window.
+
+        This is a flux target for the NP model. Dark counts are excluded from
+        optical attenuation, and the target does not cap sampled events.
+        """
+        ambient = cp.maximum(Cbkg, 0.0) * (self.bins * self.t_res)
+        safe_ambient = cp.maximum(ambient, cp.finfo(cp.float64).tiny)
+        return cp.minimum(1.0, self.TARGET_AMBIENT_PHOTONS_PER_WINDOW / safe_ambient)
 
     @staticmethod
     def _to_numpy(array):
