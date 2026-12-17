@@ -1,5 +1,7 @@
 # 数据生成
 
+压缩直方图保存为 `histogram_<尺寸>_<数据集>.npz`，使用 `np.load(path)["hist"]` 读取。按实际最大 bin 计数选择 `uint8` 或 `uint16`。
+
 生成的 `photon_counts_<尺寸>_<数据集>.npy` 形状为 `(H, W, 2)`，最后一维依次为信号光子数量和噪声光子数量（含暗计数）。`slow`、`fast` 保存期望数量，`np` 保存采样后归属的事件数量，均为每像素每帧的统计。`all` 模型目前不提供信号和噪声分项。
 
 `snr_summary_<尺寸>_<数据集>.txt` 汇总光子数量和逐像素 SNR 的线性值、dB 值统计。逐像素 SNR 可由 `photon_counts` 重新计算。

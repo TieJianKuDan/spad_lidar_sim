@@ -22,13 +22,25 @@ def output_names(suffix, output, has_stats):
     names = [f"depth_{suffix}.npy",
              f"albedo_{suffix}.npy", f"config_{suffix}.yaml"]
     if output in ("histogram", "both"):
-        names.append(f"histogram_{suffix}.npy")
+        names.append(f"histogram_{suffix}.npz")
     if output in ("clicks", "both"):
         names.append(f"clicks_{suffix}.npy")
     if has_stats:
         names.append(f"photon_counts_{suffix}.npy")
         names.append(f"snr_summary_{suffix}.txt")
     return names
+
+
+def compact_histogram(hist):
+    """Choose the smallest lossless unsigned type for observed bin counts."""
+    hist = np.asarray(hist)
+    if not hist.size or not np.all(np.isfinite(hist)) or np.any(hist < 0):
+        raise ValueError("Histogram counts must be finite and non-negative")
+    maximum = hist.max()
+    if maximum > 65535 or np.any(hist != np.floor(hist)):
+        raise ValueError("Histogram counts must be integers in [0, 65535]")
+    dtype = np.uint8 if maximum <= 255 else np.uint16
+    return hist.astype(dtype, copy=False)
 
 
 def snr_summary(counts):
@@ -100,9 +112,12 @@ def save_result(directory, suffix, config, depth, albedo, result, signature,
         np.save(stage / f"depth_{suffix}.npy", depth)
         np.save(stage / f"albedo_{suffix}.npy", albedo)
         OmegaConf.save(config, stage / f"config_{suffix}.yaml")
-        for key in ("histogram", "clicks"):
-            if key in result:
-                np.save(stage / f"{key}_{suffix}.npy", result[key])
+        if "histogram" in result:
+            hist = compact_histogram(result["histogram"])
+            print(f"Histogram max={hist.max()}, dtype={hist.dtype}")
+            np.savez_compressed(stage / f"histogram_{suffix}.npz", hist=hist)
+        if "clicks" in result:
+            np.save(stage / f"clicks_{suffix}.npy", result["clicks"])
         if has_stats:
             # Last axis contains signal and background counts (including DCR).
             counts = np.stack([result["signal"], result["background"]], axis=-1)
