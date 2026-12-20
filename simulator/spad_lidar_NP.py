@@ -24,6 +24,36 @@ cp = _fast.cp
 scipy = _fast.scipy
 _FastSPADLiDAR = _fast.SPAD_LiDAR
 
+# Each CUDA thread processes one pulse in chronological bin order. This
+# path is used only when adjacent acquisition windows cannot block each other.
+_PACK_NP = None
+_PACK_NP_SOURCE = r"""
+extern "C" __global__
+void pack_np(const unsigned char* raw, const double* fraction,
+             unsigned char* packed, int* counts, int bins, int pulses,
+             int hold, unsigned int seed) {
+    int pulse = blockDim.x * blockIdx.x + threadIdx.x;
+    if (pulse >= pulses) return;
+    int bytes = (bins + 7) / 8;
+    int next = 0, signal = 0, total = 0;
+    for (int b = 0; b < bytes; ++b) packed[pulse * bytes + b] = 0;
+    for (int b = 0; b < bins; ++b) {
+        long long idx = (long long)pulse * bins + b;
+        if (b < next || !raw[idx]) continue;
+        packed[pulse * bytes + b / 8] |= (unsigned char)(1u << (b % 8));
+        next = b + hold;
+        ++total;
+        // Hash a unique counter for each candidate to draw its source label.
+        unsigned int x = (unsigned int)idx ^ seed;
+        x ^= x >> 16; x *= 0x7feb352du;
+        x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
+        signal += ((double)x + 0.5) * 2.3283064365386963e-10 < fraction[idx];
+    }
+    counts[2 * pulse] = signal;
+    counts[2 * pulse + 1] = total;
+}
+"""
+
 
 class SPAD_LiDAR(_FastSPADLiDAR):
     """Fast SPAD model with non-paralyzable dead-time filtering."""
@@ -58,6 +88,41 @@ class SPAD_LiDAR(_FastSPADLiDAR):
         raw = cp.random.binomial(1, event_prob).astype(cp.uint8)
         signal_fraction = cp.where(mu > 0, laser_click / mu, 0.0)
         return raw, signal_fraction
+
+    def _can_pack_on_gpu(self):
+        # The last bin centre of one pulse and first of the next must be
+        # separated by at least the dead time. Otherwise use the reference
+        # chronological filter across pulses.
+        gap = 1.0 / self.rep_rate - (self.bins - 1) * self.t_res
+        return cp is not np and self.dead_time <= gap
+
+    def _calc_packed_gpu_batch(self, tof, Ppp, Cbkg):
+        global _PACK_NP
+        if _PACK_NP is None:
+            _PACK_NP = cp.RawKernel(_PACK_NP_SOURCE, "pack_np")
+        size = tof.size
+        tof = tof.reshape(size, 1, 1)
+        Ppp = Ppp.reshape(size, 1, 1)
+        Cbkg = Cbkg.reshape(size, 1, 1)
+        Ppp, Cbkg = self._apply_optical_attenuation(Ppp, Cbkg)
+        laser, noise = self._calc_bin_photon_means(tof, Ppp, Cbkg, batch_size=size)
+        mu = cp.maximum(laser + noise, 0.0)
+        probability = -cp.expm1(-mu)
+        raw = cp.random.random_sample(mu.shape) < probability
+        fraction = cp.where(mu > 0, laser / cp.where(mu > 0, mu, 1.0), 0.0)
+        raw = cp.ascontiguousarray(raw, dtype=cp.uint8)
+        fraction = cp.ascontiguousarray(fraction, dtype=cp.float64)
+        pulses = size * self.pulse_per_frame
+        packed = cp.empty((pulses, (self.bins + 7) // 8), dtype=cp.uint8)
+        counts = cp.empty((pulses, 2), dtype=cp.int32)
+        hold = max(1, int(np.ceil(self.dead_time / self.t_res - 1e-10)))
+        seed = np.uint32(np.random.randint(0, 2**32, dtype=np.uint32))
+        _PACK_NP(((pulses + 127) // 128,), (128,),
+                 (raw, fraction, packed, counts, np.int32(self.bins),
+                  np.int32(pulses), np.int32(hold), seed))
+        counts = counts.reshape(size, self.pulse_per_frame, 2).sum(axis=1).get()
+        return (packed.reshape(size, self.pulse_per_frame, -1).get(),
+                counts[:, 0], counts[:, 1] - counts[:, 0])
 
     def _apply_dead_time(self, raw, signal_fraction):
         """Apply non-paralyzable dead time to one pixel's event stream."""
@@ -120,6 +185,24 @@ class SPAD_LiDAR(_FastSPADLiDAR):
         )
         sig_map = np.zeros((h, w), dtype=np.float32)
         bkg_map = np.zeros((h, w), dtype=np.float32)
+
+        if self._can_pack_on_gpu():
+            # Bound temporary pulse-by-bin arrays while amortizing launches
+            # and host transfers across pixels.
+            batch_size = 4
+            tof_flat = cp.broadcast_to(tof, (h, w)).reshape(-1)
+            ppp_flat = cp.broadcast_to(Ppp, (h, w)).reshape(-1)
+            bkg_flat = cp.broadcast_to(Cbkg, (h, w)).reshape(-1)
+            output = all_clicks.reshape(h * w, self.pulse_per_frame, n_bytes)
+            for start in tqdm(range(0, h * w, batch_size)):
+                end = min(start + batch_size, h * w)
+                packed, signals, backgrounds = self._calc_packed_gpu_batch(
+                    tof_flat[start:end], ppp_flat[start:end], bkg_flat[start:end]
+                )
+                output[start:end] = packed
+                sig_map.flat[start:end] = signals
+                bkg_map.flat[start:end] = backgrounds
+            return all_clicks, sig_map, bkg_map
 
         for i in tqdm(range(h)):
             for j in tqdm(range(w), leave=False):
