@@ -9,9 +9,9 @@ import numpy as np
 from omegaconf import OmegaConf
 
 
-def output_location(root, model, lux, frame, scale, dataset="nyu"):
+def output_location(root, model, lux, frame, scale, dataset="nyu", pulse_model="emg"):
     root = Path(root)
-    return root / dataset / model / f"s{scale:g}" / f"lux{lux:g}" / f"f{frame:04d}"
+    return root / dataset / model / pulse_model / f"s{scale:g}" / f"lux{lux:g}" / f"f{frame:04d}"
 
 
 def completion_path(directory, suffix):
