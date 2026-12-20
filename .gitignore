@@ -4,7 +4,11 @@
 !.gitmodules
 !*.png
 !*.py
-!*.yaml
 !*.md
 !requirements.txt
+!gpu0.yaml
+!gpu1.yaml
+!lidar.yaml
+!lidar_o.yaml
 tests
+logs
