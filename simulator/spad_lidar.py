@@ -173,11 +173,14 @@ class SPAD_LiDAR:
         # Dark counts are added after this step and are not attenuated.
         return Ppp * factor, Cbkg * factor
 
-    def _calc_bin_photon_means(self, tof, Ppp, Cbkg):
+    def _calc_bin_photon_means(self, tof, Ppp, Cbkg, batch_size=None):
         """Calculate per-pulse, per-bin signal and noise photon means."""
         bins_lb = cp.arange(self.bins, dtype=cp.float64) * self.t_res + self.bin1_t
         bins_ub = bins_lb + self.t_res
-        jitter = cp.random.rand(self.pulse_per_frame, 1) * self.jitter
+        jitter_shape = (self.pulse_per_frame, 1)
+        if batch_size is not None:
+            jitter_shape = (batch_size,) + jitter_shape
+        jitter = cp.random.rand(*jitter_shape) * self.jitter
 
         if self.pulse_model == "emg":
             laser_click = Ppp * (

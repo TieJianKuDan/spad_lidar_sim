@@ -23,7 +23,9 @@ def generate_frame(*, frame, mat, config_path, out_root, scale=0.1, bkg_lux=None
     config = resolve_config(config_path, depth.shape, adapter.DEPTH_RANGE, bkg_lux)
     h, w = depth.shape
     suffix = f"{h}x{w}_{dataset}"
-    directory = output_location(out_root, model, float(config.bkg_lux), frame, scale, dataset)
+    pulse_model = str(getattr(config.TX.laser, "pulse_model", "emg")).lower()
+    directory = output_location(out_root, model, float(config.bkg_lux), frame, scale,
+                                dataset, pulse_model)
     stat = source.stat()
     extra_signature = getattr(adapter, "source_signature", lambda source, options: None)(source, options)
     settings = {"frame": frame, "dataset": dataset, "source": str(source), "options": options,
